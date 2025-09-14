@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Smart Traffic — Stable Build</title>
+<style>
+  :root{
+    --bg:#16181c; --panel:#0f1217; --panel2:#0b0e13; --border:#2a2d34;
+    --road:#3e4146; --lane:#e8eaed; --stop:#ffd75a; --cross:#fafafa;
+    --car:#78AAFF; --bus:#FFB450; --tram:#BE96FF; --ems:#FF7878;
+    --ped:#ffffff; --bike:#78E678; --text:#e7eaf0; --muted:#b3b7c1;
+    --btn:#1f232b; --btnhl:#2b3240; --badge:#1b1f27;
+    --ok:#2ad87f; --warn:#ffd34d; --bad:#ff6464;
+    --r:12px; --g:12px; --pad:16px;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,Segoe UI,Roboto,Ubuntu,Arial,sans-serif}
+  .wrap{display:grid;grid-template-columns:min(420px,38vw) 1fr;height:100%}
+  aside{background:linear-gradient(180deg,var(--panel),var(--panel2));padding:var(--pad);
+    border-right:1px solid var(--border);overflow:auto}
+  h1{font-size:18px;margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 12px 2px var(--ok)}
+  .kv{font-size:13px;opacity:.9}
+  .section{margin:14px 0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:var(--g)}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--g)}
+  button{appearance:none;border:1px solid var(--border);background:var(--btn);color:var(--text);
+    border-radius:var(--r);padding:8px 10px;cursor:pointer;font-weight:600;font-size:13px}
+  button:hover{background:var(--btnhl)}
+  button[aria-pressed="true"]{outline:2px solid #4a90e2}
+  .pill{display:inline-flex;align-items:center;gap:6px;background:var(--badge);
+    border:1px solid var(--border);border-radius:999px;padding:4px 10px;font-size:12px}
+  .small{font-size:12px;color:var(--muted)}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  #canvas{width:100%;height:100%;display:block;background:var(--bg)}
+  .log{font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;
+    background:#0b0d12;border:1px solid var(--border);border-radius:var(--r);padding:10px;
+    max-height:160px;overflow:auto}
+  .legend{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;margin:10px 0 14px}
+  .chip{display:inline-flex;align-items:center;gap:6px}
+  .chip .sw{display:inline-block;width:14px;height:10px;border-radius:3px}
+  .stat{display:grid;grid-template-columns:1fr auto;gap:6px;font-size:13px}
+  .stat b{font-weight:700}
+  @media (max-width:960px){
+    .wrap{grid-template-columns:1fr}
+    aside{order:2}
+    #canvas{order:1;height:52vh}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <aside>
+    <h1><span class="dot"></span> Smart Traffic — Stable Build</h1>
+    <p class="kv">Adaptive split + PT priority + emergency preemption. This build prioritizes smoothness on low/medium devices.</p>
+
+    <div class="section">
+      <div class="grid2" style="align-items:center">
+        <div class="pill">Mode: <span id="modeLabel" style="margin-left:6px">Auto</span></div>
+        <div class="small mono" style="text-align:right">FPS: <span id="fps">--</span></div>
+      </div>
+      <div class="grid2" style="margin-top:10px">
+        <button id="btn-auto" aria-pressed="true">Auto: ON</button>
+        <button id="btn-bg" aria-pressed="true">Background: ON</button>
+      </div>
+      <div class="grid2" style="margin-top:10px">
+        <button id="btn-perf" aria-pressed="true">Performance: ON</button>
+        <button id="btn-dpr" aria-pressed="true">HiDPI: ON</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <strong>Quick tests</strong>
+      <div class="grid3" style="margin-top:8px">
+        <button id="btn-car">+ 🚗</button>
+        <button id="btn-bus">+ 🚌</button>
+        <button id="btn-ems">+ 🚓</button>
+        <button id="btn-tram">+ 🚋</button>
+        <button id="btn-peds">+ 🚶×5/🚴×2</button>
+        <button id="btn-shuffle">Spawn dir ↻</button>
+      </div>
+      <div class="grid2" style="margin-top:8px">
+        <button id="btn-clear">Clear traffic</button>
+        <button id="btn-reset">Reset metrics</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <strong>Status</strong>
+      <div id="status" class="pill">…</div>
+    </div>
+
+    <div class="section">
+      <strong>Metrics</strong>
+      <div id="metrics" class="stat"></div>
+    </div>
+
+    <div class="section">
+      <strong>ANPR / events</strong>
+      <div class="log" id="log"></div>
+    </div>
+
+    <div class="section">
+      <strong>Legend</strong>
+      <div class="legend">
+        <div class="chip"><span class="sw" style="background:var(--car)"></span>🚗</div><div>Cars</div>
+        <div class="chip"><span class="sw" style="background:var(--bus)"></span>🚌</div><div>Buses (priority)</div>
+        <div class="chip"><span class="sw" style="background:var(--tram)"></span>🚋</div><div>Tram (corridor)</div>
+        <div class="chip"><span class="sw" style="background:var(--ems)"></span>🚓</div><div>Emergency (preemption)</div>
+        <div class="chip"><span class="sw" style="background:var(--ped)"></span>🚶</div><div>Pedestrians</div>
+        <div class="chip"><span class="sw" style="background:var(--bike)"></span>🚴</div><div>Bicycles</div>
+      </div>
+    </div>
+
+    <p class="small">[oaicite:0]{index=0}</p>
+  </aside>
+
+  <canvas id="canvas" aria-label="Intersection traffic simulation"></canvas>
+</div>
+
+<script>
+(()=>{'use strict';
+
+  // ======= CONFIG (balanced for stability) =======
+  const Config = {
+    WORLD_W: 1100, WORLD_H: 720, // virtual world size (logic space)
+    LANE: 40, BOX: 160, STOP: 48, QUEUE_NEAR: 110,
+    MIN_GREEN: 3, MAX_GREEN: 14, YELLOW: 3, ALL_RED: 1, PED_WALK: 7, PED_MAX_WAIT: 18,
+    EXTEND_STEP: 2, EXTEND_CAP: 6, STARVE: 18,
+    CAR_SPEED: 44, BUS_SPEED: 38, TRAM_SPEED: 36, ACCEL: 28, DECEL: 55,
+    MIN_HEADWAY: 34,
+    LOG_LIMIT: 100,
+    PERF_MAX_VEH: 120,      // hard cap (avoid runaway)
+    PERF_MAX_EMS: 3,
+    PERF_MAX_TRAM: 4,
+    PERF_MAX_BUS: 12,
+    BASE_SPAWN_MULT: 1.0,   // reduced in perf mode
+    FPS_TARGET: 55,         // a bit under 60 to reduce spikes
+    RAIL_COLOR:'#dcdfe1'
+  };
+
+  // ======= ENUMS =======
+  const Dir = {N:0,E:1,S:2,W:3};
+  const Light = {RED:0,YEL:1,GRN:2};
+  const Phase = {NS_G:0,NS_Y:1,EW_G:2,EW_Y:3,ALL_R:4,PED:5};
+  const VType = {CAR:0,EMS:1,BUS:2,TRAM:3};
+
+  // ======= STATE =======
+  const state = {
+    cx: Config.WORLD_W/2, cy: Config.WORLD_H/2, half: Config.BOX/2,
+    stop: {}, vehicles: [], emergencies: [], crossing: [],
+    waitNS:0, waitEW:0, bikeNS:0, bikeEW:0,
+    stats:{served:0,counted:0,totalWait:0,viol:0,emsEvents:0,peds:0,changes:0},
+    bgOn:true, autoOn:true, perfOn:true, hidpiOn:true,
+    spawnDir: Dir.E, log: [], fps:0
+  };
+  state.stop[Dir.N] = state.cy + state.half + Config.STOP;
+  state.stop[Dir.S] = state.cy - state.half - Config.STOP;
+  state.stop[Dir.E] = state.cx - state.half - Config.STOP;
+  state.stop[Dir.W] = state.cx + state.half + Config.STOP;
+
+  const ctrl = {
+    phase: Phase.NS_G, t:0, adapt:0, lastGreen: Phase.NS_G,
+    pedReq:false, pedWait:0, pendingEmerg:null, pendingPT:null,
+    sinceNS:0, sinceEW:0,
+  };
+
+  // ======= HELPERS =======
+  function lightFor(d){
+    if (ctrl.phase===Phase.ALL_R || ctrl.phase===Phase.PED) return Light.RED;
+    const ns = (d===Dir.N||d===Dir.S);
+    if (ns) return (ctrl.phase===Phase.NS_G)?Light.GRN:(ctrl.phase===Phase.NS_Y?Light.YEL:Light.RED);
+    return (ctrl.phase===Phase.EW_G)?Light.GRN:(ctrl.phase===Phase.EW_Y?Light.YEL:Light.RED);
+  }
+  function _pressure(queues, ns){
+    const dirs = ns ? [Dir.N,Dir.S] : [Dir.E,Dir.W];
+    const near = dirs.reduce((s,d)=>s+queues[d][0],0);
+    const far  = dirs.reduce((s,d)=>s+queues[d][1],0);
+    return near*1.0 + far*0.5;
+  }
+  function _otherGreen(){ return ctrl.lastGreen===Phase.NS_G ? Phase.EW_G : Phase.NS_G; }
+  function _to(newPhase){
+    if (newPhase===Phase.NS_G || newPhase===Phase.EW_G){
+      ctrl.lastGreen = newPhase;
+      if (newPhase===Phase.NS_G) ctrl.sinceNS=0; else ctrl.sinceEW=0;
+    }
+    ctrl.phase = newPhase; ctrl.t=0;
+    if (!(newPhase===Phase.NS_G || newPhase===Phase.EW_G)) ctrl.adapt=0;
+    state.stats.changes++;
+  }
+
+  // ======= CONTROLLER =======
+  function controllerStep(dt, queues, emergDirs, ptCorr){
+    ctrl.t+=dt;
+    ctrl.sinceNS += (ctrl.phase===Phase.NS_G||ctrl.phase===Phase.NS_Y) ? 0 : dt;
+    ctrl.sinceEW += (ctrl.phase===Phase.EW_G||ctrl.phase===Phase.EW_Y) ? 0 : dt;
+    if (ctrl.pedReq) ctrl.pedWait+=dt; else ctrl.pedWait=0;
+    ctrl.pendingEmerg = emergDirs.length?emergDirs[0]:null;
+    ctrl.pendingPT = ptCorr.length?ptCorr[0]:null;
+
+    if (ctrl.phase===Phase.NS_G || ctrl.phase===Phase.EW_G){
+      const ns = ctrl.phase===Phase.NS_G;
+      const minG=Config.MIN_GREEN, maxG=Config.MAX_GREEN;
+      const gp=_pressure(queues,ns), op=_pressure(queues,!ns);
+      if (gp>op && ctrl.adapt<Config.EXTEND_CAP && ctrl.t<maxG){ ctrl.adapt=Math.min(Config.EXTEND_CAP, ctrl.adapt+Config.EXTEND_STEP); }
+      let target = Math.min(maxG, minG+ctrl.adapt);
+
+      if (ctrl.pendingEmerg!=null){
+        const emergNS = (ctrl.pendingEmerg===Dir.N||ctrl.pendingEmerg===Dir.S);
+        if ((emergNS!==ns) && ctrl.t>=minG){ _to(ns?Phase.NS_Y:Phase.EW_Y); return; }
+      }
+      if (ctrl.pendingPT!=null){
+        const wantsNS = (ctrl.pendingPT==="NS");
+        if (wantsNS===ns){ ctrl.adapt = Math.min(Config.EXTEND_CAP, ctrl.adapt+Config.EXTEND_STEP); target=Math.min(maxG, minG+ctrl.adapt); }
+        else if (ctrl.t>=minG){ _to(ns?Phase.NS_Y:Phase.EW_Y); return; }
+      }
+      if (ctrl.pedReq && ctrl.pedWait>=Config.PED_MAX_WAIT && ctrl.t>=minG){ _to(ns?Phase.NS_Y:Phase.EW_Y); return; }
+
+      const starved = (ns?ctrl.sinceEW:ctrl.sinceNS) > Config.STARVE;
+      if (ctrl.t>=target || starved || (op>gp*1.7 && ctrl.t>=minG)){ _to(ns?Phase.NS_Y:Phase.EW_Y); return; }
+    }
+    else if (ctrl.phase===Phase.NS_Y || ctrl.phase===Phase.EW_Y){
+      if (ctrl.t>=Config.YELLOW) _to(Phase.ALL_R);
+    }
+    else if (ctrl.phase===Phase.ALL_R){
+      if (ctrl.t<Config.ALL_RED) return;
+      if (ctrl.pedReq){ ctrl.pedReq=false; ctrl.pedWait=0; _to(Phase.PED); return; }
+      if (ctrl.pendingEmerg===Dir.N||ctrl.pendingEmerg===Dir.S){ _to(Phase.NS_G); return; }
+      if (ctrl.pendingEmerg===Dir.E||ctrl.pendingEmerg===Dir.W){ _to(Phase.EW_G); return; }
+      if (ctrl.pendingPT==="NS"){ _to(Phase.NS_G); return; }
+      if (ctrl.pendingPT==="EW"){ _to(Phase.EW_G); return; }
+      _to(_otherGreen());
+    }
+    else if (ctrl.phase===Phase.PED){
+      if (ctrl.t>=Config.PED_WALK) _to(_otherGreen());
+    }
+  }
+
+  // ======= GEN =======
+  const rand = (a,b)=>a+Math.random()*(b-a);
+  function plate(){
+    const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const digits = ()=>Math.floor(Math.random()*10);
+    const L=()=>letters[Math.floor(Math.random()*letters.length)];
+    return `${L()}${L()}-${digits()}${digits()}${digits()}${L()}${L()}`;
+  }
+  function logEvent(txt){ const t=new Date().toLocaleTimeString(); state.log.unshift(`${t}  ${txt}`); if (state.log.length>Config.LOG_LIMIT) state.log.pop(); }
+
+  // ======= VEHICLES =======
+  function countType(t){ return state.vehicles.filter(v=>v.type===t).length; }
+  function spawnVehicle(d, type){
+    // caps in perf mode
+    if (state.perfOn){
+      if (state.vehicles.length>=Config.PERF_MAX_VEH) return;
+      if (type===VType.EMS && countType(VType.EMS)>=Config.PERF_MAX_EMS) return;
+      if (type===VType.TRAM && countType(VType.TRAM)>=Config.PERF_MAX_TRAM) return;
+      if (type===VType.BUS && countType(VType.BUS)>=Config.PERF_MAX_BUS) return;
+    }
+    const turning = Math.random()<0.35; const lane = turning?1:0;
+    const pos = spawnPos(d,lane); if (!spawnOK(d,pos.x,pos.y)) return;
+    const speed = (type===VType.CAR?Config.CAR_SPEED: type===VType.BUS?Config.BUS_SPEED: type===VType.TRAM?Config.TRAM_SPEED: Config.CAR_SPEED*1.25);
+    const v={x:pos.x,y:pos.y,dir:d,type, lane, speed:0, target:speed, counted:false, turning:false, turnProg:0, plate: plate()};
+    if (type===VType.TRAM) v.speed = v.target*0.9;
+    state.vehicles.push(v);
+    if (type===VType.EMS){ state.emergencies.push(v); state.stats.emsEvents++; logEvent(`EMS detected on ${dirName(d)} corridor 🚓`); }
+  }
+  function spawnPos(d,l){ const cx=state.cx, cy=state.cy, LW=40;
+    if (d===Dir.N) return {x:cx+(l-0.5)*LW, y:Config.WORLD_H+30};
+    if (d===Dir.S) return {x:cx-(l-0.5)*LW, y:-30};
+    if (d===Dir.E) return {x:-30, y:cy+(l-0.5)*LW};
+    return {x:Config.WORLD_W+30, y:cy-(l-0.5)*LW}; }
+  function spawnOK(d,x,y){
+    for (const u of state.vehicles){
+      if (u.dir!==d) continue;
+      const dd = Math.hypot(u.x-x,u.y-y);
+      if (dd < Math.max(Config.MIN_HEADWAY*1.5, 60)) return false;
+    } return true;
+  }
+  function distToStop(v){
+    if (v.dir===Dir.N) return v.y - state.stop[Dir.N];
+    if (v.dir===Dir.S) return state.stop[Dir.S] - v.y;
+    if (v.dir===Dir.E) return state.stop[Dir.E] - v.x;
+    return v.x - state.stop[Dir.W];
+  }
+  const pastStop = v => distToStop(v)<=0;
+  function inBox(v){ const cx=state.cx, cy=state.cy, h=state.half; return (cx-h<=v.x && v.x<=cx+h && cy-h<=v.y && v.y<=cy+h); }
+  function frontVehicle(v){
+    let best=null, bestGap=1e9;
+    for (const u of state.vehicles){
+      if (u===v || u.type===VType.TRAM) continue;
+      if (u.dir!==v.dir || u.lane!==v.lane) continue;
+      let gap=null;
+      if (v.dir===Dir.N && u.y<v.y) gap=v.y-u.y;
+      else if (v.dir===Dir.S && u.y>v.y) gap=u.y-v.y;
+      else if (v.dir===Dir.E && u.x>v.x) gap=u.x-v.x;
+      else if (v.dir===Dir.W && u.x<v.x) gap=v.x-u.x;
+      if (gap!==null && gap<bestGap){ bestGap=gap; best=u; }
+    }
+    return best;
+  }
+  function shouldStop(v){
+    if (v.type===VType.EMS) return false;
+    const st = lightFor(v.dir);
+    if (v.type===VType.TRAM) return st!==Light.GRN;
+    if (st===Light.RED) return true;
+    if (st===Light.YEL){
+      const d = distToStop(v);
+      const stopping = (v.speed*v.speed)/(2*Config.DECEL) + 6;
+      return d > stopping;
+    }
+    return false;
+  }
+  function advanceLinear(v,dt){ if (v.dir===Dir.N) v.y-=v.speed*dt; else if (v.dir===Dir.S) v.y+=v.speed*dt; else if (v.dir===Dir.E) v.x+=v.speed*dt; else v.x-=v.speed*dt; }
+  function gapBetween(f,l){ return (f.dir===Dir.N||f.dir===Dir.S)? Math.abs(f.y-l.y)-30 : Math.abs(f.x-l.x)-30; }
+  function advanceTurn(v,dt){
+    if (!v.turning){ if (pastStop(v)) v.turning=true; }
+    if (!v.turning){ advanceLinear(v,dt); return; }
+    const r = state.half*0.85, ds=v.speed*dt; v.turnProg=Math.min(1, v.turnProg+ ds/(Math.PI*r/2+1e-6));
+    const cx=state.cx, cy=state.cy; let cX,cY,a0;
+    if (v.dir===Dir.N){ cX=cx-state.half; cY=cy+state.half; a0=-Math.PI/2; const th=a0+v.turnProg*Math.PI/2; v.x=cX+r*Math.cos(th); v.y=cY+r*Math.sin(th); if (v.turnProg>=1){ v.dir=Dir.W; v.turning=false; } }
+    else if (v.dir===Dir.S){ cX=cx+state.half; cY=cy-state.half; a0=Math.PI/2; const th=a0+v.turnProg*Math.PI/2; v.x=cX+r*Math.cos(th); v.y=cY+r*Math.sin(th); if (v.turnProg>=1){ v.dir=Dir.E; v.turning=false; } }
+    else if (v.dir===Dir.E){ cX=cx+state.half; cY=cy+state.half; a0=Math.PI; const th=a0+v.turnProg*Math.PI/2; v.x=cX+r*Math.cos(th); v.y=cY+r*Math.sin(th); if (v.turnProg>=1){ v.dir=Dir.N; v.turning=false; } }
+    else { cX=cx-state.half; cY=cy-state.half; a0=0; const th=a0+v.turnProg*Math.PI/2; v.x=cX+r*Math.cos(th); v.y=cY+r*Math.sin(th); if (v.turnProg>=1){ v.dir=Dir.S; v.turning=false; } }
+  }
+
+  // ======= ARRIVALS =======
+  function bgArrivals(dt){
+    if (!state.autoOn || !state.bgOn) return;
+    const m = state.perfOn ? 0.72 : 1.0; // lower spawn rate in perf mode
+    if (Math.random()<0.26*m*dt) spawnVehicle(Dir.N, VType.CAR);
+    if (Math.random()<0.24*m*dt) spawnVehicle(Dir.S, VType.CAR);
+    if (Math.random()<0.24*m*dt) spawnVehicle(Dir.E, VType.CAR);
+    if (Math.random()<0.30*m*dt) spawnVehicle(Dir.W, VType.CAR);
+    if (Math.random()<0.024*m*dt) spawnVehicle([Dir.N,Dir.S,Dir.E,Dir.W][Math.floor(Math.random()*4)], VType.BUS);
+    if (Math.random()<0.016*m*dt){ spawnVehicle(Dir.E, VType.TRAM); spawnVehicle(Dir.W, VType.TRAM); }
+    if (Math.random()<0.010*m*dt) spawnVehicle([Dir.N,Dir.S,Dir.E,Dir.W][Math.floor(Math.random()*4)], VType.EMS);
+    if (Math.random()<0.012*m*dt) state.waitNS++;
+    if (Math.random()<0.012*m*dt) state.waitEW++;
+    if ((state.waitNS+state.waitEW) > 10) ctrl.pedReq=true;
+  }
+
+  // ======= QUEUES/SENSING =======
+  function queueSplit(){ const res={}; for(const d of [Dir.N,Dir.S,Dir.E,Dir.W]) res[d]=[0,0];
+    for (const v of state.vehicles){ if (v.type===VType.TRAM) continue; if (v.speed<6 && !pastStop(v)){ const d=distToStop(v); if (d<Config.QUEUE_NEAR) res[v.dir][0]++; else res[v.dir][1]++; } }
+    return res;
+  }
+  function closestEmerg(maxd=220){ let best=null; for (const v of state.emergencies){ const d=Math.hypot(v.x-state.cx, v.y-state.cy); if (d<=maxd && (!best || d<best[0])) best=[d,v.dir]; } return best? [best[1]] : []; }
+  function ptCorridors(maxd=260){ let ns=false, ew=false; for (const v of state.vehicles){ if (v.type!==VType.BUS && v.type!==VType.TRAM) continue;
+      const d=Math.hypot(v.x-state.cx, v.y-state.cy); if (d>maxd) continue; if (v.type===VType.TRAM) ew=true; else { if (v.dir===Dir.N||v.dir===Dir.S) ns=true; else ew=true; } }
+    const out=[]; if (ns) out.push("NS"); if (ew) out.push("EW"); return out; }
+
+  // ======= PEDESTRIANS =======
+  function addPeds(n=6){ state.waitNS += Math.floor(n/2); state.waitEW += n - Math.floor(n/2); }
+  function addBikes(n=4){ state.bikeNS += Math.floor(n/2); state.bikeEW += n - Math.floor(n/2); }
+  function launchCrossers(){
+    let n=Math.max(0, Math.min(state.waitNS, 8));
+    let e=Math.max(0, Math.min(state.waitEW, 8));
+    state.waitNS=Math.max(0,state.waitNS-n); state.waitEW=Math.max(0,state.waitEW-e);
+    for (let i=0;i<n;i++){ const s=Math.random()<0.5?1:-1; state.crossing.push({x:state.cx-state.half,y:state.cy+s*state.half,axis:'EW',sign:s,speed:45,isBike:false,prog:0}); }
+    for (let i=0;i<e;i++){ const s=Math.random()<0.5?1:-1; state.crossing.push({x:state.cx+s*state.half,y:state.cy-state.half,axis:'NS',sign:s,speed:45,isBike:false,prog:0}); }
+    let bn=Math.max(0, Math.min(state.bikeNS, 6)), be=Math.max(0, Math.min(state.bikeEW, 6));
+    state.bikeNS=Math.max(0,state.bikeNS-bn); state.bikeEW=Math.max(0,state.bikeEW-be);
+    for (let i=0;i<bn;i++){ const s=Math.random()<0.5?1:-1; state.crossing.push({x:state.cx-state.half,y:state.cy+s*state.half,axis:'EW',sign:s,speed:70,isBike:true,prog:0}); }
+    for (let i=0;i<be;i++){ const s=Math.random()<0.5?1:-1; state.crossing.push({x:state.cx+s*state.half,y:state.cy-state.half,axis:'NS',sign:s,speed:70,isBike:true,prog:0}); }
+    logEvent(`Walk phase served: ${n+e} walkers, ${bn+be} bikes ✅`);
+  }
+
+  // ======= TIMING / LOOP =======
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d', {alpha:false, desynchronized:true});
+
+  let scale = 1, offsX=0, offsY=0;
+  function resizeNow(){
+    const rect = canvas.getBoundingClientRect();
+    const dpr = state.hidpiOn ? (window.devicePixelRatio||1) : 1;
+    const w = Math.max(1, Math.floor(rect.width*dpr));
+    const h = Math.max(1, Math.floor(rect.height*dpr));
+    canvas.width = w; canvas.height = h;
+
+    // fit world into canvas
+    const sx = w/Config.WORLD_W, sy = h/Config.WORLD_H;
+    scale = Math.min(sx, sy);
+    offsX = (w - Config.WORLD_W*scale)/2;
+    offsY = (h - Config.WORLD_H*scale)/2;
+
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.clearRect(0,0,w,h);
+    ctx.setTransform(scale,0,0,scale, offsX, offsY);
+  }
+  let resizeTimer=null;
+  function debouncedResize(){ clearTimeout(resizeTimer); resizeTimer=setTimeout(resizeNow, 50); }
+  window.addEventListener('resize', debouncedResize, {passive:true});
+  new ResizeObserver(debouncedResize).observe(canvas.parentElement);
+  resizeNow();
+
+  const step = 1/Config.FPS_TARGET;
+  let last = performance.now(), acc = 0, frames=0, lastFps=performance.now();
+  let paused = false;
+
+  document.addEventListener('visibilitychange', ()=>{
+    paused = document.hidden;
+    if (!paused){ last = performance.now(); acc = 0; }
+  });
+
+  function update(dt){
+    // arrivals
+    bgArrivals(dt);
+
+    // move vehicles
+    for (const v of state.vehicles){
+      if (v.type===VType.TRAM){
+        const st=lightFor(v.dir), d=distToStop(v), stopNeed = (v.speed*v.speed)/(2*Config.DECEL)+20;
+        if (st===Light.GRN || pastStop(v)) v.speed = Math.min(v.target, v.speed+Config.ACCEL*dt);
+        else v.speed = (d<=stopNeed) ? Math.max(0, v.speed-Config.DECEL*dt) : Math.min(v.target, v.speed+Config.ACCEL*dt);
+        advanceLinear(v,dt);
+        if (inBox(v) && !v.counted){ v.counted=true; state.stats.served++; state.stats.counted++; }
+        continue;
+      }
+      const stop = shouldStop(v);
+      const front = frontVehicle(v);
+      if (front){
+        const gap = Math.max(0, gapBetween(v,front)-20);
+        if (gap<40) v.target = Math.max(10, Math.min(v.target, gap));
+      } else {
+        v.target = (v.type===VType.BUS?Config.BUS_SPEED: v.type===VType.EMS?Config.CAR_SPEED*1.25: Config.CAR_SPEED);
+      }
+      if (stop && !pastStop(v)){
+        v.speed = Math.max(0, v.speed-Config.DECEL*dt);
+        if (v.speed<0.8){ v.speed=0; state.stats.totalWait += dt; }
+      } else {
+        v.speed = Math.min(v.target, v.speed+Config.ACCEL*dt);
+      }
+      if (v.lane===1) advanceTurn(v,dt); else advanceLinear(v,dt);
+
+      if (inBox(v) && !v.counted){ v.counted=true; state.stats.served++; state.stats.counted++; }
+
+      const st = lightFor(v.dir);
+      if (!v.viologged && pastStop(v) && st===Light.RED && v.type!==VType.EMS){
+        v.viologged=true; state.stats.viol++; logEvent(`Red light ⚠️ ${v.plate} on ${dirName(v.dir)}`);
+      }
+    }
+
+    // cull far vehicles (+cleanup emergencies)
+    state.vehicles = state.vehicles.filter(v=>{
+      const m=80; const keep = !(v.x<-m || v.x>Config.WORLD_W+m || v.y<-m || v.y>Config.WORLD_H+m);
+      if (!keep && v.type===VType.EMS){ const i=state.emergencies.indexOf(v); if (i>=0) state.emergencies.splice(i,1); }
+      return keep;
+    });
+
+    // pedestrians
+    const keep=[];
+    for (const w of state.crossing){
+      if (ctrl.phase===Phase.PED){
+        const dist= (state.perfOn? (w.speed*0.9) : w.speed)*dt, len=Config.BOX;
+        w.prog=Math.min(1, w.prog+dist/len);
+        if (w.axis==='EW'){ w.x=(state.cx-state.half)+w.prog*Config.BOX; w.y=state.cy+w.sign*state.half; }
+        else { w.y=(state.cy-state.half)+w.prog*Config.BOX; w.x=state.cx+w.sign*state.half; }
+      }
+      if (w.prog<1) keep.push(w); else state.stats.peds++;
+    }
+    state.crossing = keep.slice(-24); // keep fewer to draw in perf mode
+
+    // controller
+    const queues = queueSplit();
+    const emer = closestEmerg(220);
+    const pt = ptCorridors(260);
+    controllerStep(dt, queues, emer, pt);
+  }
+
+  function draw(){
+    // clear whole canvas (use device space)
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.setTransform(scale,0,0,scale, offsX, offsY);
+
+    const cx=state.cx, cy=state.cy, LW=Config.LANE, hi=state.half;
+
+    // roads
+    ctx.fillStyle=getCSS('--road'); ctx.fillRect(cx-LW,0,LW*2,Config.WORLD_H); ctx.fillRect(0,cy-LW,Config.WORLD_W,LW*2); ctx.fillRect(cx-hi,cy-hi,Config.BOX,Config.BOX);
+    // dashed lanes
+    ctx.fillStyle=getCSS('--lane');
+    for(let y=0;y<cy-hi;y+=20) ctx.fillRect(cx-1,y,2,10);
+    for(let y=cy+hi;y<Config.WORLD_H;y+=20) ctx.fillRect(cx-1,y,2,10);
+    for(let x=0;x<cx-hi;x+=20) ctx.fillRect(x,cy-1,10,2);
+    for(let x=cx+hi;x<Config.WORLD_W;x+=20) ctx.fillRect(x,cy-1,10,2);
+    // stop lines
+    ctx.fillStyle=getCSS('--stop');
+    ctx.fillRect(cx-LW, state.stop[Dir.N], LW*2, 3);
+    ctx.fillRect(cx-LW, state.stop[Dir.S], LW*2, 3);
+    ctx.fillRect(state.stop[Dir.E], cy-LW, 3, LW*2);
+    ctx.fillRect(state.stop[Dir.W], cy-LW, 3, LW*2);
+    // crosswalks
+    ctx.fillStyle=getCSS('--cross'); const cw=8;
+    for(const i of [-1,1]){ const y=cy+i*hi; for(let x=cx-hi;x<cx+hi;x+=cw*2) ctx.fillRect(x,y-cw/2,cw,cw); }
+    for(const i of [-1,1]){ const x=cx+i*hi; for(let y=cy-hi;y<cy+hi;y+=cw*2) ctx.fillRect(x-cw/2,y,cw,cw); }
+    // TRAM rails
+    ctx.fillStyle = Config.RAIL_COLOR; ctx.fillRect(0,cy-6,Config.WORLD_W,4); ctx.fillRect(0,cy+6,Config.WORLD_W,4);
+    ctx.fillStyle = '#fff'; for(let x=cx-hi-60;x<cx+hi+60;x+=24) ctx.fillRect(x,cy-10,4,20);
+
+    drawSignals();
+
+    // vehicles
+    for (const v of state.vehicles) drawVehicle(v);
+
+    // walkers
+    for (const w of state.crossing){
+      ctx.fillStyle = w.isBike? getCSS('--bike'): getCSS('--ped');
+      ctx.beginPath(); ctx.arc(w.x,w.y, w.isBike?6:5, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#141414'; ctx.font='12px system-ui'; ctx.fillText(w.isBike?'🚴':'🚶', w.x-6, w.y-10);
+    }
+
+    // UI bindings
+    const left = timeLeft();
+    $('status').innerHTML = `Phase: ${PhaseName(ctrl.phase)} · time left: ${left.toFixed(1)}s · vehicles: ${state.vehicles.length}`;
+    const avg = state.stats.counted? (state.stats.totalWait/state.stats.counted) : 0;
+    $('metrics').innerHTML = `
+      <div>Vehicles served</div><b>${state.stats.served}</b>
+      <div>Avg wait</div><b>${state.stats.counted?avg.toFixed(1)+'s':'--'}</b>
+      <div>Red-light violations</div><b>${state.stats.viol}</b>
+      <div>Emergency events</div><b>${state.stats.emsEvents}</b>
+      <div>Ped crossings</div><b>${state.stats.peds}</b>
+      <div>Phase changes</div><b>${state.stats.changes}</b>
+      <div>Waiting (NS/EW) 🚶</div><b>${state.waitNS} / ${state.waitEW}</b>
+      <div>Waiting (NS/EW) 🚴</div><b>${state.bikeNS} / ${state.bikeEW}</b>
+    `;
+    $('log').textContent = state.log.join("\n");
+  }
+
+  function drawSignals(){
+    const cx=state.cx, cy=state.cy; const L=14,S=24;
+    const pos={ [Dir.N]:[cx+30,cy-50], [Dir.S]:[cx-30,cy+50], [Dir.E]:[cx+50,cy+30], [Dir.W]:[cx-50,cy-30] };
+    for (const d of [Dir.N,Dir.S,Dir.E,Dir.W]){
+      const [x,y]=pos[d]; ctx.fillStyle='#2b2e34'; ctx.fillRect(x-S,y-S,S*2,S*3);
+      const st=lightFor(d); const colors=['#e62828','#ffe628','#28dc28'];
+      for (let i=0;i<3;i++){
+        const col = (st===i)? colors[i] : 'rgba(255,255,255,.18)';
+        ctx.fillStyle=col; ctx.beginPath(); ctx.arc(x,y-S+i*S,L/2,0,Math.PI*2); ctx.fill();
+      }
+    }
+  }
+  function drawVehicle(v){
+    let color, w,h, emoji;
+    if (v.type===VType.EMS){ color=getCSS('--ems'); w=20; h=30; emoji='🚓'; }
+    else if (v.type===VType.BUS){ color=getCSS('--bus'); w=24; h=46; emoji='🚌'; }
+    else if (v.type===VType.TRAM){ color=getCSS('--tram'); if (v.dir===Dir.E||v.dir===Dir.W){ w=120; h=30; } else { w=30; h=120; } emoji='🚋'; }
+    else { color=getCSS('--car'); w=20; h=30; emoji='🚗'; }
+    ctx.fillStyle=color; ctx.fillRect(v.x-w/2, v.y-h/2, w, h);
+    ctx.font='12px system-ui'; ctx.fillStyle='#111'; ctx.fillText(emoji, v.x-w/2+2, v.y-h/2+12);
+    ctx.font='10px ui-monospace'; ctx.fillStyle='rgba(0,0,0,.7)'; ctx.fillRect(v.x-w/2, v.y+h/2+2, w, 12);
+    ctx.fillStyle='#eaeef2'; ctx.fillText(v.plate, v.x-w/2+2, v.y+h/2+12);
+  }
+
+  function dirName(d){ return ['NORTH','EAST','SOUTH','WEST'][d]; }
+  function timeLeft(){ if (ctrl.phase===Phase.NS_G||ctrl.phase===Phase.EW_G) return Math.max(0, Math.min(Config.MAX_GREEN, Config.MIN_GREEN+ctrl.adapt)-ctrl.t); if (ctrl.phase===Phase.NS_Y||ctrl.phase===Phase.EW_Y) return Math.max(0, Config.YELLOW-ctrl.t); if (ctrl.phase===Phase.ALL_R) return Math.max(0, Config.ALL_RED-ctrl.t); if (ctrl.phase===Phase.PED) return Math.max(0, Config.PED_WALK-ctrl.t); return 0; }
+  function PhaseName(p){ return ['NS_GREEN','NS_YELLOW','EW_GREEN','EW_YELLOW','ALL_RED','PED_WALK'][p] }
+  function getCSS(name){ return getComputedStyle(document.documentElement).getPropertyValue(name); }
+
+  // ======= MAIN RAF LOOP =======
+  function frame(now){
+    if (!paused){
+      let dt = Math.min(0.25, (now-last)/1000); last = now; acc += dt;
+      // Process at fixed steps for stability
+      const stepLimit = 4; // don't spiral if tab resumes after a long pause
+      let steps=0;
+      while (acc >= step && steps<stepLimit){ update(step); acc -= step; steps++; }
+      draw();
+
+      // FPS
+      frames++;
+      if (now - lastFps > 1000){ state.fps = frames; frames=0; lastFps=now; $('fps').textContent = state.fps; }
+    } else {
+      last = now; // reset timing while paused
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // ======= UI HOOKS =======
+  const $=id=>document.getElementById(id);
+  $('btn-auto').onclick = (e)=>{ state.autoOn=!state.autoOn; e.currentTarget.setAttribute('aria-pressed', String(state.autoOn)); e.currentTarget.textContent=`Auto: ${state.autoOn?'ON':'OFF'}`; $('modeLabel').textContent = state.autoOn?'Auto':'Manual'; logEvent(`Auto ${state.autoOn?'enabled':'disabled'}`); };
+  $('btn-bg').onclick   = (e)=>{ state.bgOn=!state.bgOn; e.currentTarget.setAttribute('aria-pressed', String(state.bgOn)); e.currentTarget.textContent=`Background: ${state.bgOn?'ON':'OFF'}`; logEvent(`Background ${state.bgOn?'enabled':'disabled'}`); };
+  $('btn-perf').onclick = (e)=>{ state.perfOn=!state.perfOn; e.currentTarget.setAttribute('aria-pressed', String(state.perfOn)); e.currentTarget.textContent=`Performance: ${state.perfOn?'ON':'OFF'}`; logEvent(`Performance mode ${state.perfOn?'enabled':'disabled'}`); };
+  $('btn-dpr').onclick  = (e)=>{ state.hidpiOn=!state.hidpiOn; e.currentTarget.setAttribute('aria-pressed', String(state.hidpiOn)); e.currentTarget.textContent=`HiDPI: ${state.hidpiOn?'ON':'OFF'}`; resizeNow(); logEvent(`HiDPI ${state.hidpiOn?'enabled':'disabled'}`); };
+
+  $('btn-car').onclick = ()=> spawnVehicle(state.spawnDir, VType.CAR);
+  $('btn-bus').onclick = ()=> spawnVehicle(state.spawnDir, VType.BUS);
+  $('btn-tram').onclick= ()=> { spawnVehicle(Dir.E, VType.TRAM); spawnVehicle(Dir.W, VType.TRAM); };
+  $('btn-ems').onclick = ()=> spawnVehicle(state.spawnDir, VType.EMS);
+  $('btn-peds').onclick= ()=> { addPeds(5); addBikes(2); ctrl.pedReq=true; };
+  $('btn-shuffle').onclick = ()=>{ state.spawnDir = [Dir.N,Dir.E,Dir.S,Dir.W][Math.floor(Math.random()*4)]; logEvent(`Spawn direction: ${dirName(state.spawnDir)}`); };
+  $('btn-reset').onclick = ()=>{ state.stats={served:0,counted:0,totalWait:0,viol:0,emsEvents:0,peds:0,changes:0}; state.log.length=0; logEvent('Metrics reset'); };
+  $('btn-clear').onclick = ()=>{ state.vehicles.length=0; state.emergencies.length=0; logEvent('Cleared all vehicles'); };
+
+})();
+</script>
+</body>
+</html>
